@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta
 from jose import JWTError, jwt
-from passlib.context import CryptContext
+import hashlib
+import os
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
@@ -10,14 +11,21 @@ from models.usuario import Usuario
 SECRET_KEY = "chave-secreta-stockbot"
 ALGORITHM = "HS256"
 
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
 
 def hash_password(senha: str) -> str:
-    return pwd_context.hash(senha)
+    """Gera hash SHA-256 simples (sem bcrypt)"""
+    salt = os.urandom(32)
+    key = hashlib.pbkdf2_hmac('sha256', senha.encode('utf-8'), salt, 100000)
+    return salt.hex() + ':' + key.hex()
 
-def verify_password(senha: str, hash: str) -> bool:
-    return pwd_context.verify(senha, hash)
+def verify_password(senha: str, hash_senha: str) -> bool:
+    """Verifica senha contra hash"""
+    salt_hex, key_hex = hash_senha.split(':')
+    salt = bytes.fromhex(salt_hex)
+    key = bytes.fromhex(key_hex)
+    new_key = hashlib.pbkdf2_hmac('sha256', senha.encode('utf-8'), salt, 100000)
+    return new_key == key
 
 def create_token(email: str) -> str:
     expire = datetime.utcnow() + timedelta(hours=2)
@@ -31,7 +39,7 @@ def get_current_user(
     token: str = Depends(oauth2_scheme),
     db: Session = Depends(get_db)
 ) -> Usuario:
-    """Pega o usuário logado pelo token JWT (equivalente ao getAuthenticatedUser do Java)"""
+    """Pega o usuário logado pelo token JWT"""
     credentials_exception = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Token inválido ou expirado",
